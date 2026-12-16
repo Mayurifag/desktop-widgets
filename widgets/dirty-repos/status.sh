@@ -76,7 +76,8 @@ repo_status() {
 if [ -d "$1" ]; then
 	for repo in "$1"/*; do
 		name=${repo##*/}
-		[ "$name" != "$excluded" ] && [ -e "$repo/.git" ] || continue
+		[ "$name" != "$excluded" ] || continue
+		[ -e "$repo/.git" ] || continue
 		repo_status "$repo" "$name"
 	done
 else
