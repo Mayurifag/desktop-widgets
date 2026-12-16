@@ -1,0 +1,117 @@
+#uebersicht {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 16px 0 20px 20px;
+}
+
+#uebersicht
+  > :is(
+    #system-status-jsx,
+    #city-weather-jsx,
+    #sing-box-status-jsx,
+    #dirty-repos-index-jsx,
+    #top-processes-jsx
+  ) {
+  --background: #191b20;
+  --foreground: #f2f3f5;
+  --secondary: #bbbec7;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 224px;
+  max-height: 25vh;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font:
+    12px/1.5 -apple-system,
+    sans-serif;
+
+  &:empty {
+    display: none;
+  }
+
+  h2 {
+    margin: 0 0 3px;
+    font: inherit;
+    font-weight: 600;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .value {
+    flex-shrink: 0;
+    color: var(--secondary);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+#system-status-jsx {
+  order: 1;
+}
+
+#top-processes-jsx {
+  order: 2;
+}
+
+#sing-box-status-jsx {
+  order: 3;
+}
+
+#uebersicht > #dirty-repos-index-jsx {
+  --added: #9ad5ac;
+  --removed: #efaaaa;
+  order: 4;
+  max-height: 33vh;
+
+  .added {
+    color: var(--added);
+  }
+
+  .removed {
+    color: var(--removed);
+  }
+}
+
+#uebersicht > :is(#system-status-jsx, #top-processes-jsx) {
+  max-height: none;
+
+  section + section {
+    margin-top: 8px;
+  }
+}
+
+#uebersicht > #city-weather-jsx {
+  order: 0;
+
+  .city {
+    flex-shrink: 0;
+  }
+
+  .conditions {
+    flex: 1;
+    color: var(--secondary);
+    text-align: right;
+  }
+}

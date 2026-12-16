@@ -1,0 +1,46 @@
+ObjC.import("Foundation");
+
+const task = $.NSTask.alloc.init;
+const pipe = $.NSPipe.pipe;
+task.launchPath = "/usr/bin/pmset";
+task.arguments = ["-g", "accps", "-xml"];
+task.standardOutput = pipe;
+task.launch;
+const bytes = pipe.fileHandleForReading.readDataToEndOfFile;
+task.waitUntilExit;
+if (task.terminationStatus !== 0) throw Error("Cannot read accessory batteries");
+
+const xml = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, $.NSUTF8StringEncoding));
+const records = (xml.match(/<\?xml[\s\S]*?<\/plist>/g) || []).map((document) => {
+  const data = $(document).dataUsingEncoding($.NSUTF8StringEncoding);
+  return ObjC.deepUnwrap(
+    $.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, null),
+  );
+});
+const percent = (record) => {
+  const value = record["Current Capacity"];
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
+};
+const rows = records.flatMap((record) => {
+  if (
+    !record ||
+    !/^Bluetooth\b/.test(record["Transport Type"]) ||
+    record["Is Present"] === false
+  ) return [];
+
+  const parts = (record["Combined Parts"] || []).flatMap((part) => {
+    const side = { Left: "L", Right: "R" }[part["Part Identifier"]];
+    const level = percent(part);
+    return side && level !== null && part["Is Present"] !== false ? [{ side, level }] : [];
+  });
+  const name = record.Name || (record["Part Identifier"] === "Case" ? "Earbud case" : "Bluetooth device");
+  if (parts.length) {
+    if (parts.every(({ level }) => level === 100)) return [];
+    return [[name, parts.map(({ side, level }) => `${side} ${level}%`).join(" · ")]];
+  }
+
+  const level = percent(record);
+  return level !== null && level < 100 ? [[name, `${level}%`]] : [];
+});
+
+JSON.stringify(rows);

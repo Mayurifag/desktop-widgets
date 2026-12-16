@@ -1,0 +1,13 @@
+{
+  "name": "ubersicht-widgets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 && shellcheck widgets/dirty-repos/status.sh"
+  },
+  "devDependencies": {
+    "@eslint/css": "2.0.1",
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0"
+  }
+}
