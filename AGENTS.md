@@ -1,6 +1,11 @@
 # Übersicht widgets
 
-Keep the macOS widgets here so a machine can install a pinned revision without publishing its settings.
+These widgets put local time and weather for selected cities, Mac and accessory battery levels, disk space,
+system sensors, and the top CPU and memory users on the macOS desktop. They also show sing-box status,
+uncommitted changes, and commits ahead of upstream. Users can spot low batteries, busy apps, and work to push
+without opening several apps or checking each repository.
+
+Keep the widgets here so a machine can install a pinned revision without publishing its settings.
 
 - Ship only `widgets/`. Keep its layout: Übersicht derives CSS IDs from filenames and runs commands relative to
   the widget directory. Shared code in `lib/` can contain JSX even in `.js` files.
