@@ -35,13 +35,14 @@ export const render = ({ output, error }) => {
     const value =
       ahead === "0" ? (
         changes
-      ) : (
+      ) : changes ? (
         <span
-          title={`${ahead} ${ahead === "1" ? "commit" : "commits"} ahead of the last known upstream`}
+          title={`${ahead} unpushed ${ahead === "1" ? "commit" : "commits"}`}
         >
-          {changes}
-          {changes ? " " : ""}↑{ahead}
+          {changes} ↑{ahead}
         </span>
+      ) : (
+        `${ahead} unpushed`
       );
     rows.push([name, value]);
   }

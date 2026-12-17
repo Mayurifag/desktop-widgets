@@ -8,7 +8,11 @@ const command = `
   if [ -f "$HOME/.config/ubersicht-widgets/paths.sh" ]; then
     . "$HOME/.config/ubersicht-widgets/paths.sh"
     LC_ALL=C /bin/df -Pk "$SD_MOUNT" 2>/dev/null |
-      /usr/bin/awk -v mount="$SD_MOUNT" '$6 == mount'
+      mount="$SD_MOUNT" /usr/bin/awk '{
+        path = $0
+        sub(/^[^%]*%[[:space:]]+/, "", path)
+        if (path == ENVIRON["mount"]) print
+      }'
   fi
 `;
 

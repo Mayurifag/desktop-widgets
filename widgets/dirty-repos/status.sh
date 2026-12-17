@@ -10,14 +10,17 @@ worktree_stats() {
 	"$git" --no-optional-locks -C "$1" status --porcelain=v2 --branch --ahead-behind \
 		-z --untracked-files=all 2>/dev/null |
 		(
-			ahead=0
+			ahead=
 			files=0
 			tracked=0
 			untracked=()
 			base=HEAD
 			while IFS= read -r -d '' entry; do
 				case "$entry" in
-				'# branch.oid (initial)') base= ;;
+				'# branch.oid (initial)')
+					base=
+					ahead=0
+					;;
 				'# branch.ab +'*)
 					ahead=${entry#"# branch.ab +"}
 					ahead=${ahead%% *}
@@ -38,6 +41,9 @@ worktree_stats() {
 					;;
 				esac
 			done
+			if [ -z "$ahead" ]; then
+				ahead=$("$git" -C "$1" rev-list --count HEAD --not --remotes 2>/dev/null) || exit 1
+			fi
 			[ "$files" -gt 0 ] || [ "$ahead" -gt 0 ] || exit 0
 			if ((${#untracked[@]})); then
 				empty=$(mktemp -d) || exit 1
