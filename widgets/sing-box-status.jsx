@@ -1,11 +1,97 @@
+import { run } from "uebersicht";
 import { panel, readOutput } from "./lib/desktop-status";
 
-export const command = `. "$HOME/.config/ubersicht-widgets/paths.sh" &&
-  "$SING_BOX_STATUS" --json`;
+const paths = `. "$HOME/.config/ubersicht-widgets/paths.sh"`;
+export const command = `${paths} && "$SING_BOX_STATUS" --json`;
 export const refreshFrequency = 15000;
 
-export const render = (state) => {
+const modes = [
+  ["normal", "Normal", "Restore selective routing"],
+  ["travel-tcp", "Italy TCP", "Full tunnel via Italy · VLESS"],
+  ["travel-udp", "Italy UDP", "Full tunnel via Italy · Hysteria2"],
+];
+
+export const className = `
+  .modes {
+    display: flex;
+    margin: 4px -6px -2px;
+  }
+  button {
+    flex: 1;
+    padding: 3px 0;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    color: var(--secondary);
+    background: transparent;
+  }
+  button:enabled { cursor: pointer; }
+  button:enabled:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  }
+  button:focus-visible { outline: 2px solid var(--foreground); }
+  button[aria-pressed="true"] {
+    color: var(--foreground);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  button:disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
+`;
+
+const switchMode = async (target, dispatch) => {
+  dispatch({ switching: target });
+  let failed = false;
+  try {
+    await run(`(
+      ${paths} &&
+      export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" &&
+      command -v kpxc-cli &&
+      mise exec -- make -C "$CODE_DIR/proxies-cfg" ${target}
+    ) >/dev/null 2>&1 || echo 'Switch failed' >&2`);
+  } catch {
+    failed = true;
+  }
+  const output = await run(command).catch(() => null);
+  dispatch({ finished: true, failed, output, error: !output });
+};
+
+export const updateState = (event, state) => {
+  if (event.switching)
+    return { ...state, switching: event.switching, failed: false };
+  if (state.switching && !event.finished) return state;
+  return event;
+};
+
+export const render = (state, dispatch) => {
   if (!state.output && !state.error) return null;
-  const status = readOutput(state);
-  return status ? panel(status.heading, status.rows) : panel("sing-box", []);
+  const { heading, rows } = readOutput(state) ?? {
+    heading: "sing-box",
+    rows: [],
+  };
+  const active = modes.find(([target]) =>
+    rows.some(([, , tag]) => tag === (target === "normal" ? "direct" : target)),
+  )?.[0];
+  return (
+    <div>
+      {panel(heading, rows)}
+      {active && (
+        <div className="modes" role="group" aria-label="Routing mode">
+          {modes.map(([target, label, title]) => (
+            <button
+              key={target}
+              title={title}
+              aria-pressed={target === active}
+              disabled={Boolean(state.switching) || target === active}
+              onClick={() => switchMode(target, dispatch)}
+            >
+              {state.switching === target ? "Wait…" : label}
+            </button>
+          ))}
+        </div>
+      )}
+      {state.failed && <div role="alert">Switch failed. Try again later.</div>}
+    </div>
+  );
 };
