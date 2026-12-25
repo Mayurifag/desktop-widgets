@@ -1,0 +1,6 @@
+WIDGET(weather)
+WIDGET(nasdaq)
+WIDGET(system)
+WIDGET(processes)
+WIDGET(routing)
+WIDGET(repositories)

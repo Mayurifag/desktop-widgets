@@ -1,17 +1,42 @@
 import { panel } from "../lib/desktop-status";
-import {
-  adaptiveCommand,
-  adaptiveState,
-  powerTick,
-} from "../lib/power-refresh";
+import { adaptiveCommand, adaptiveState } from "../lib/power-refresh";
 
-export const command = adaptiveCommand(
+const scan = adaptiveCommand(
   `. "$HOME/.config/ubersicht-widgets/paths.sh" &&
     /bin/bash ./dirty-repos/status.sh "$CODE_DIR" "$CHEZMOI_DIR" "$EXCLUDED_REPO"`,
   120000,
 );
-export const refreshFrequency = powerTick;
+export const refreshFrequency = 30000;
 export const updateState = adaptiveState;
+
+export function command() {
+  if (window.document.hidden || this.pending) return;
+  this.pending = scan.call(this).finally(() => {
+    this.pending = null;
+  });
+  return this.pending;
+}
+
+export function init(dispatch) {
+  const { document } = window;
+  const widget = document.getElementById(this.id);
+  window.gitVisibility?.abort();
+  const listener = new window.AbortController();
+  window.gitVisibility = listener;
+  const refresh = async () => {
+    if (!widget.isConnected) return listener.abort();
+    if (document.hidden || this.pending) return;
+    this.lastRun = 0;
+    const event = await this.command().then(
+      (output) => ({ output }),
+      (error) => ({ error }),
+    );
+    if (!listener.signal.aborted && widget.isConnected) dispatch(event);
+  };
+  document.addEventListener("visibilitychange", refresh, {
+    signal: listener.signal,
+  });
+}
 
 export const render = ({ output, error }) => {
   if (error) return <section>Git status unavailable</section>;
@@ -26,8 +51,8 @@ export const render = ({ output, error }) => {
         added
       ) : added !== "0" || removed !== "0" ? (
         <span title={`${added} lines added, ${removed} lines removed`}>
-          <span className="added">+{added}</span>{" "}
-          <span className="removed">−{removed}</span>
+          <span className="added">+{added}</span>
+          {removed !== "0" && <span className="removed"> −{removed}</span>}
         </span>
       ) : files !== "0" ? (
         `${files} ${files === "1" ? "file" : "files"}`

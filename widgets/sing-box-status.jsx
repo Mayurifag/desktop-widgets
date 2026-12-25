@@ -6,6 +6,7 @@ export const command = `${paths} && "$SING_BOX_STATUS" --json`;
 export const refreshFrequency = 15000;
 
 const modes = [
+  ["teardown", "Off", "Stop sing-box and remove proxy routing"],
   ["normal", "Normal", "Restore selective routing"],
   ["travel-tcp", "Italy TCP", "Full tunnel via Italy · VLESS"],
   ["travel-udp", "Italy UDP", "Full tunnel via Italy · Hysteria2"],
@@ -17,7 +18,7 @@ export const className = `
     margin: 4px -6px -2px;
   }
   button {
-    flex: 1;
+    flex: auto;
     padding: 3px 0;
     border: 0;
     border-radius: 4px;
@@ -40,8 +41,13 @@ export const className = `
   button:disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
 `;
 
-const switchMode = async (target, dispatch) => {
-  dispatch({ switching: target });
+const switchMode = async (target, label, dispatch) => {
+  dispatch({
+    switching:
+      target === "teardown"
+        ? "Turning off sing-box…"
+        : `Switching to ${label}…`,
+  });
   let failed = false;
   try {
     await run(`(
@@ -70,12 +76,15 @@ export const render = (state, dispatch) => {
     heading: "sing-box",
     rows: [],
   };
-  const active = modes.find(([target]) =>
-    rows.some(([, , tag]) => tag === (target === "normal" ? "direct" : target)),
-  )?.[0];
+  const active = modes.find(([target]) => {
+    if (target === "teardown") return heading === "sing-box · Off";
+    return rows.some(
+      ([, , tag]) => tag === (target === "normal" ? "direct" : target),
+    );
+  })?.[0];
   return (
     <div>
-      {panel(heading, rows)}
+      {panel(<span role="status">{state.switching || heading}</span>, rows)}
       {active && (
         <div className="modes" role="group" aria-label="Routing mode">
           {modes.map(([target, label, title]) => (
@@ -84,9 +93,9 @@ export const render = (state, dispatch) => {
               title={title}
               aria-pressed={target === active}
               disabled={Boolean(state.switching) || target === active}
-              onClick={() => switchMode(target, dispatch)}
+              onClick={() => switchMode(target, label, dispatch)}
             >
-              {state.switching === target ? "Wait…" : label}
+              {label}
             </button>
           ))}
         </div>

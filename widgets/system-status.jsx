@@ -4,25 +4,54 @@ import { diskPanel, readDiskSpace } from "./lib/disk-space";
 import { formatMemory, readSensors } from "./lib/mac-sensors";
 import { adaptiveCommand, adaptiveState, powerTick } from "./lib/power-refresh";
 
-export const command = adaptiveCommand(async (power) => {
-  const [sample, disks, accessories] = await Promise.all([
-    readSensors(),
-    readDiskSpace(),
-    run("/usr/bin/osascript -l JavaScript ./desktop-status/accessories.jxa")
+export function init(dispatch) {
+  const { document } = window;
+  const widget = document.getElementById(this.id);
+  window.accessoryVisibility?.abort();
+  const listener = new window.AbortController();
+  window.accessoryVisibility = listener;
+  let timer;
+  let pending = false;
+  const refresh = async () => {
+    window.clearTimeout(timer);
+    if (!widget.isConnected) return listener.abort();
+    if (document.hidden) return;
+    timer = window.setTimeout(refresh, 30000);
+    if (pending) return;
+    pending = true;
+    const accessories = await run(
+      "/usr/bin/osascript -l JavaScript ./desktop-status/accessories.jxa",
+    )
       .then(JSON.parse)
-      .catch(() => null),
-  ]);
+      .catch(() => null);
+    pending = false;
+    if (!listener.signal.aborted && widget.isConnected)
+      dispatch({ accessories });
+  };
+  listener.signal.addEventListener("abort", () => window.clearTimeout(timer));
+  document.addEventListener("visibilitychange", refresh, {
+    signal: listener.signal,
+  });
+  return refresh();
+}
+
+export const command = adaptiveCommand(async (power) => {
+  const [sample, disks] = await Promise.all([readSensors(), readDiskSpace()]);
   return {
     power,
     swap: sample?.memory?.swap_usage,
     cpu: sample?.temp?.cpu_temp_avg,
     fans: (sample?.fans ?? []).map((fan) => fan.rpm),
-    accessories,
     disks,
   };
 }, 60000);
 export const refreshFrequency = powerTick;
-export const updateState = adaptiveState;
+export const updateState = (event, state) => {
+  if ("accessories" in event)
+    return { ...state, accessories: event.accessories };
+  const system = adaptiveState(event);
+  return system ? { ...state, ...system } : state;
+};
 
 const formatBattery = (power) => {
   if (!power || power.percent === null) return "Unavailable";
@@ -36,10 +65,10 @@ const formatBattery = (power) => {
   return `${percent}% (ETA ${estimate})`;
 };
 
-export const render = ({ output, error }) => {
+export const render = ({ output, error, accessories = [] }) => {
   if (error) return panel("System", []);
   if (!output) return null;
-  const { power, swap, cpu, fans, accessories, disks } = output;
+  const { power, swap, cpu, fans, disks } = output;
   return (
     <div>
       {panel("System", [
