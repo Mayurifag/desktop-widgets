@@ -4,6 +4,7 @@
 #include <cairo-quartz.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
+#include "preview.h"
 
 extern id const NSWindowDidChangeOcclusionStateNotification;
 extern id const NSApplicationDidChangeScreenParametersNotification;
@@ -27,8 +28,11 @@ enum {
     ACCESSORY = 1,
     TRACK_POINTER = 1 | 2 | 0x80 | 0x200
 };
-static id panel, view;
-static int viewport;
+extern Widget terminal_widget;
+static id panel, view, sheet, sheet_view;
+static GPtrArray *shortcuts;
+static int viewport, sheet_height;
+static CGRect sheet_frame;
 static gboolean sleeping, inactive, showing;
 static CFRunLoopTimerRef timer;
 static CFRunLoopSourceRef power_source;
@@ -37,26 +41,30 @@ static FSEventStreamRef files;
 gboolean monitoring_repositories(void) { return files != NULL; }
 
 static void draw(id self, SEL selector, CGRect dirty) {
-    (void)self;
     (void)selector;
     (void)dirty;
-    if (!showing) return;
+    gboolean is_sheet = self == sheet_view;
+    if (!is_sheet && !showing) return;
+    int height = is_sheet ? sheet_height : viewport;
     id graphics = GET(CLASS("NSGraphicsContext"), "currentContext");
     CGContextRef context = SEND(CGContextRef)(graphics, SEL_OF("CGContext"));
     CGContextSaveGState(context);
-    CGContextClearRect(context, CGRectMake(0, 0, WIDTH, viewport));
-    CGContextTranslateCTM(context, 0, viewport);
+    CGContextClearRect(context, CGRectMake(0, 0, WIDTH, height));
+    CGContextTranslateCTM(context, 0, height);
     CGContextScaleCTM(context, 1, -1);
     if (CGContextConvertSizeToDeviceSpace(context, CGSizeMake(1, 0)).width > 1)
         CGContextSetShouldSmoothFonts(context, false);
     CGContextSetShouldSubpixelPositionFonts(context, true);
     CGContextSetShouldSubpixelQuantizeFonts(context, false);
-    cairo_surface_t *surface = cairo_quartz_surface_create_for_cg_context(context, WIDTH, (unsigned)viewport);
+    cairo_surface_t *surface = cairo_quartz_surface_create_for_cg_context(context, WIDTH, (unsigned)height);
     cairo_t *cr = cairo_create(surface);
-    render(cr, viewport);
+    Hover hover = {};
+    if (is_sheet) render_sheet(cr, shortcuts);
+    else hover = render(cr, viewport);
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     CGContextRestoreGState(context);
+    if (!is_sheet) preview_stream(panel, hover, power.known && power.ac);
 }
 
 void redraw(void) {
@@ -65,13 +73,22 @@ void redraw(void) {
 
 static void mouse(id self, SEL selector, id event) {
     (void)self;
-    if (selector == SEL_OF("mouseExited:")) pointer(-1, -1, FALSE);
-    else if (selector == SEL_OF("scrollWheel:")) {
+    if (selector == SEL_OF("mouseExited:")) {
+        dismiss_preview();
+        pointer(-1, -1, FALSE);
+    } else if (selector == SEL_OF("scrollWheel:")) {
+        CGPoint p = SEND(CGPoint)(event, SEL_OF("locationInWindow"));
+        pointer(p.x, viewport - p.y, FALSE);
         double delta = SEND(double)(event, SEL_OF("scrollingDeltaY"));
         scroll_by(-delta * (SEND(BOOL)(event, SEL_OF("hasPreciseScrollingDeltas")) ? 1 : 18));
     } else {
         CGPoint p = SEND(CGPoint)(event, SEL_OF("locationInWindow"));
-        pointer(p.x, viewport - p.y, selector == SEL_OF("mouseDown:"));
+        gboolean click = selector == SEL_OF("mouseDown:");
+        pointer(p.x, viewport - p.y, click);
+        if (click) {
+            dismiss_preview();
+            pointer(-1, -1, FALSE);
+        }
     }
 }
 
@@ -187,8 +204,22 @@ static CGRect frame_for_screen(void) {
     CGRect area = SEND(CGRect)(screen, SEL_OF("visibleFrame"));
     Placement p = fit_placement((int)area.size.width, (int)area.size.height);
     viewport = (int)area.size.height - p.top - p.bottom_margin;
+    gboolean separate = sheet_height && sheet_height <= viewport && area.size.width >= 2 * (WIDTH + p.inset) + 8;
+    terminal_widget.rows = separate ? NULL : shortcuts;
+    sheet_frame = separate ? CGRectMake(p.right ? area.origin.x + p.inset : CGRectGetMaxX(area) - WIDTH - p.inset,
+                                        area.origin.y + p.bottom_margin, WIDTH, sheet_height)
+                           : CGRectZero;
     return CGRectMake(p.right ? CGRectGetMaxX(area) - WIDTH - p.inset : area.origin.x + p.inset,
                       area.origin.y + p.bottom_margin, WIDTH, viewport);
+}
+
+static void place_sheet(void) {
+    if (!sheet) return;
+    if (CGRectIsEmpty(sheet_frame)) SEND(void, id)(sheet, SEL_OF("orderOut:"), nil);
+    else {
+        SEND(void, CGRect, BOOL)(sheet, SEL_OF("setFrame:display:"), sheet_frame, YES);
+        SEND(void)(sheet, SEL_OF("orderFrontRegardless"));
+    }
 }
 
 static void update_visibility(id self, SEL selector, id note) {
@@ -197,7 +228,11 @@ static void update_visibility(id self, SEL selector, id note) {
     id name = GET(note, "name");
     if (name == NSApplicationDidChangeScreenParametersNotification) {
         CGRect frame = frame_for_screen();
-        if (!CGRectIsEmpty(frame)) SEND(void, CGRect, BOOL)(panel, SEL_OF("setFrame:display:"), frame, YES);
+        if (!CGRectIsEmpty(frame)) {
+            SEND(void, CGRect, BOOL)(panel, SEL_OF("setFrame:display:"), frame, YES);
+            place_sheet();
+            redraw();
+        }
     }
     if (name == NSWorkspaceScreensDidSleepNotification) sleeping = TRUE;
     if (name == NSWorkspaceScreensDidWakeNotification) sleeping = FALSE;
@@ -208,7 +243,24 @@ static void update_visibility(id self, SEL selector, id note) {
     showing = show;
     if (show) watch();
     visibility(show);
-    if (!show) unwatch();
+    if (!show) {
+        preview_stream(panel, (Hover){}, false);
+        pointer(-1, -1, FALSE);
+        unwatch();
+    }
+}
+
+static id desktop_panel(CGRect frame) {
+    id window = SEND(id, CGRect, unsigned long, unsigned long,
+                     BOOL)(GET(CLASS("NSPanel"), "alloc"), SEL_OF("initWithContentRect:styleMask:backing:defer:"),
+                           frame, NONACTIVATING, BUFFERED, NO);
+    SEND(void, BOOL)(window, SEL_OF("setHidesOnDeactivate:"), NO);
+    SEND(void, BOOL)(window, SEL_OF("setOpaque:"), NO);
+    SEND(void, BOOL)(window, SEL_OF("setHasShadow:"), NO);
+    SEND(void, id)(window, SEL_OF("setBackgroundColor:"), GET(CLASS("NSColor"), "clearColor"));
+    SEND(void, long)(window, SEL_OF("setLevel:"), CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) + 1);
+    SEND(void, unsigned long)(window, SEL_OF("setCollectionBehavior:"), ALL_SPACES | STATIONARY | IGNORES_CYCLE);
+    return window;
 }
 
 static void observe(id center, id name, id object) {
@@ -223,18 +275,12 @@ int main(void) {
     g_autofree char *path = g_strdup_printf("%s/.local/bin:/opt/homebrew/bin:%s", g_get_home_dir(), g_getenv("PATH"));
     g_setenv("PATH", path, TRUE);
     desktop_init();
+    shortcuts = terminal_widget.rows;
+    sheet_height = render_sheet(NULL, shortcuts);
     CGRect frame = frame_for_screen();
     if (CGRectIsEmpty(frame)) return 1;
-    panel = SEND(id, CGRect, unsigned long, unsigned long, BOOL)(GET(CLASS("NSPanel"), "alloc"),
-                                                                 SEL_OF("initWithContentRect:styleMask:backing:defer:"),
-                                                                 frame, NONACTIVATING, BUFFERED, NO);
+    panel = desktop_panel(frame);
     if (!panel) return 1;
-    SEND(void, BOOL)(panel, SEL_OF("setHidesOnDeactivate:"), NO);
-    SEND(void, BOOL)(panel, SEL_OF("setOpaque:"), NO);
-    SEND(void, BOOL)(panel, SEL_OF("setHasShadow:"), NO);
-    SEND(void, id)(panel, SEL_OF("setBackgroundColor:"), GET(CLASS("NSColor"), "clearColor"));
-    SEND(void, long)(panel, SEL_OF("setLevel:"), CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) + 1);
-    SEND(void, unsigned long)(panel, SEL_OF("setCollectionBehavior:"), ALL_SPACES | STATIONARY | IGNORES_CYCLE);
     Class cls = objc_allocateClassPair(objc_getClass("NSView"), "DesktopWidgetView", 0);
     class_addMethod(cls, SEL_OF("drawRect:"), (IMP)draw, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
     class_addMethod(cls, SEL_OF("acceptsFirstMouse:"), (IMP)accept, "B@:@");
@@ -245,6 +291,15 @@ int main(void) {
     objc_registerClassPair(cls);
     view = SEND(id, CGRect)(GET(cls, "alloc"), SEL_OF("initWithFrame:"), CGRectMake(0, 0, WIDTH, viewport));
     SEND(void, id)(panel, SEL_OF("setContentView:"), view);
+    if (sheet_height) {
+        CGRect bounds = CGRectMake(0, 0, WIDTH, sheet_height);
+        sheet = desktop_panel(bounds);
+        if (!sheet) return 1;
+        sheet_view = SEND(id, CGRect)(GET(cls, "alloc"), SEL_OF("initWithFrame:"), bounds);
+        SEND(void, BOOL)(sheet, SEL_OF("setIgnoresMouseEvents:"), YES);
+        SEND(void, id)(sheet, SEL_OF("setContentView:"), sheet_view);
+        place_sheet();
+    }
     id tracking = SEND(id, CGRect, unsigned long, id, id)(GET(CLASS("NSTrackingArea"), "alloc"),
                                                           SEL_OF("initWithRect:options:owner:userInfo:"), CGRectZero,
                                                           TRACK_POINTER, view, nil);

@@ -154,7 +154,7 @@ static void visit(Request *request, const char *path, const char *name) {
 static void repositories(Request *request) {
     const char *excluded = g_getenv("EXCLUDED_REPO");
     g_autoptr(GDir) dir = g_dir_open(code_dir, 0, NULL);
-    row(request->rows, "Git changes ↻", NULL);
+    row(request->rows, "Git changes", NULL);
     if (dir) {
         g_autoptr(GPtrArray) names = g_ptr_array_new_with_free_func(g_free);
         const char *name;
@@ -173,33 +173,12 @@ static void repositories(Request *request) {
     if (request->rows->len == 1) g_ptr_array_set_size(request->rows, 0);
 }
 
-static void refresh(int value);
-static void draw(Canvas *c, GPtrArray *rows);
-
-static gboolean finish(Request *request) {
-    (void)request;
-    return TRUE;
-}
-
 Widget repositories_widget = {.id = "repositories",
                               .ac = 30,
                               .battery = 120,
                               .init = init,
                               .hide = hide,
                               .prepare = prepare,
-                              .collect = repositories,
-                              .finish = finish,
-                              .render = draw};
+                              .collect = repositories};
 
 gboolean repositories_enabled(void) { return repositories_widget.enabled; }
-
-static void refresh(int value) {
-    (void)value;
-    full_scan = TRUE;
-    refresh_widget(&repositories_widget, 0);
-}
-
-static void draw(Canvas *c, GPtrArray *rows) {
-    heading(c, ((Row *)rows->pdata[0])->label, repositories_widget.pending ? NULL : refresh);
-    draw_rows(c, rows, 1);
-}

@@ -138,9 +138,7 @@ export const render = ({ output, error }) => {
   return (
     <div>
       {panel(
-        Number.isFinite(cpu)
-          ? `Top CPU · ${(cpu * 100).toFixed(1)}% used`
-          : "Top CPU",
+        Number.isFinite(cpu) ? `CPU · ${(cpu * 100).toFixed(1)}% used` : "CPU",
         programRows(cpuPrograms, (usage) => `${usage.toFixed(1)}%`),
         {
           title:
@@ -150,8 +148,8 @@ export const render = ({ output, error }) => {
       )}
       {panel(
         Number.isFinite(used) && total > 0
-          ? `Top RAM · ${(used / GiB).toFixed(1)} / ${total / GiB} GiB`
-          : "Top RAM",
+          ? `RAM · ${(used / GiB).toFixed(1)} / ${total / GiB} GB`
+          : "RAM",
         programRows(memory ?? [], formatMemory),
         {
           title:

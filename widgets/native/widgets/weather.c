@@ -117,8 +117,10 @@ static void weather(Request *request) {
             fabs(json_object_get_double(y)) > 180 || !name || !zone || !*zone || *zone == '/' || strstr(zone, "..") ||
             strchr(zone, '\\'))
             goto invalid;
-        if (i == 0) row(request->rows, "Weather", NULL);
-        row(request->rows, name, "No weather")->zone = g_strdup(zone);
+        json_object *show_time = json_object_object_get(city, "showTime");
+        if (show_time && !json_object_is_type(show_time, json_type_boolean)) goto invalid;
+        Row *place = row(request->rows, name, "No weather");
+        if (!show_time || json_object_get_boolean(show_time)) place->zone = g_strdup(zone);
         char number[G_ASCII_DTOSTR_BUF_SIZE];
         g_string_append_printf(lat, "%s%s", i ? "," : "",
                                g_ascii_dtostr(number, sizeof number, json_object_get_double(x)));
@@ -128,8 +130,8 @@ static void weather(Request *request) {
     json_object_put(cities);
     if (!lat->len || !current(request)) return;
     json_object *data = forecast(request, lat->str, lon->str);
-    for (guint i = 1; i < request->rows->len; i++) {
-        json_object *place = json_object_is_type(data, json_type_array) ? item(data, i - 1) : (i == 1 ? data : NULL);
+    for (guint i = 0; i < request->rows->len; i++) {
+        json_object *place = json_object_is_type(data, json_type_array) ? item(data, i) : (i == 0 ? data : NULL);
         json_object *values = json_object_object_get(place, "current");
         json_object *temp = json_object_object_get(values, "temperature_2m");
         json_object *code = json_object_object_get(values, "weather_code");
@@ -144,8 +146,8 @@ static void weather(Request *request) {
 invalid:
     json_object_put(cities);
     g_ptr_array_set_size(request->rows, 0);
-    row(request->rows, "Weather", NULL);
-    row(request->rows, "Cities unavailable", "");
+    row(request->rows, "Weather", "Cities unavailable");
 }
 
-Widget weather_widget = {.id = "weather", .ac = 900, .battery = 900, .clock = TRUE, .init = init, .collect = weather};
+Widget weather_widget = {
+    .id = "weather", .ac = 900, .battery = 900, .clock = TRUE, .summary = TRUE, .init = init, .collect = weather};

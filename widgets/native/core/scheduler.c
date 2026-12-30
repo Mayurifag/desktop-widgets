@@ -17,6 +17,8 @@ static void free_row(gpointer data) {
     g_free(r->removed);
     g_free(r->suffix);
     g_free(r->zone);
+    g_free(r->url);
+    g_free(r->avatar);
     g_free(r);
 }
 
@@ -49,6 +51,10 @@ void desktop_init(void) {
         Widget *w = widgets[i];
         needs_power |= w->power || w->ac != w->battery;
         if (w->init) w->init();
+        if (w->load) {
+            w->rows = g_ptr_array_new_with_free_func(free_row);
+            w->load(w->rows);
+        }
     }
 }
 
@@ -98,6 +104,7 @@ void tick(void) {
     gboolean clock = FALSE;
     for (guint i = 0; i < widget_count; i++) {
         Widget *w = widgets[i];
+        if (w->load) continue;
         if (w->on_minute) {
             clock = TRUE;
             if (!w->rows || minute != current_minute) {
@@ -162,7 +169,8 @@ static gboolean equal_rows(GPtrArray *a, GPtrArray *b) {
         Row *x = a->pdata[i], *y = b->pdata[i];
         if (g_strcmp0(x->label, y->label) || g_strcmp0(x->value, y->value) || g_strcmp0(x->detail, y->detail) ||
             g_strcmp0(x->removed, y->removed) || g_strcmp0(x->suffix, y->suffix) || g_strcmp0(x->zone, y->zone) ||
-            x->highlighted != y->highlighted)
+            g_strcmp0(x->url, y->url) || x->highlighted != y->highlighted || !x->avatar != !y->avatar ||
+            (x->avatar && memcmp(x->avatar, y->avatar, AVATAR_BYTES)))
             return FALSE;
     }
     return TRUE;

@@ -1,3 +1,4 @@
 /node_modules/
+/widgets/native/.build/
 /widgets/native/desktop-widgets
 /widgets/native/desktop-widgets.exe

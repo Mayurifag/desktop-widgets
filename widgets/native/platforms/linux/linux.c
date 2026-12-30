@@ -55,7 +55,6 @@ static Power supplies(const char *root, GPtrArray *accessories) {
         gint64 level = number(path, "capacity");
         if (device) {
             if (level < 0 || level >= 100) continue;
-            if (!count++) row(accessories, "Bluetooth batteries", NULL);
             g_autofree char *label = read_value(path, "model_name");
             g_autofree char *value = g_strdup_printf("%d%%", (int)level);
             row(accessories, label ? label : entry, value);
@@ -143,7 +142,6 @@ static gboolean mountpoint(const char *path) {
 
 void sensors(Request *request) {
     GPtrArray *rows = request->rows;
-    row(rows, "System", NULL);
     g_autoptr(GDir) devices = g_dir_open("/sys/class/hwmon", 0, NULL);
     g_autoptr(GArray) fans = g_array_new(FALSE, FALSE, sizeof(unsigned));
     const char *entry;
@@ -176,9 +174,7 @@ void sensors(Request *request) {
     supplies("/sys/class/power_supply", rows);
     struct statvfs fs = {0};
     statvfs(g_get_home_dir(), &fs);
-    guint64 available = fs.f_bavail * fs.f_frsize;
-    row(rows, fs.f_blocks && available < 26843545600ULL ? "Low disk space" : "Disk space", NULL);
-    disk(rows, "Home", available, fs.f_blocks * fs.f_frsize);
+    home_disk(rows, fs.f_bavail * fs.f_frsize, fs.f_blocks * fs.f_frsize);
     const char *sd = g_getenv("SD_MOUNT");
     if (sd && *sd) {
         if (!mountpoint(sd) || statvfs(sd, &fs)) disk(rows, "SD card", 0, 0);
@@ -284,6 +280,7 @@ static gboolean input(GtkWidget *widget, GdkEvent *event, gpointer data) {
         if (event->button.button == 1) pointer(event->button.x, event->button.y, TRUE);
         break;
     case GDK_SCROLL:
+        pointer(event->scroll.x, event->scroll.y, FALSE);
         if (event->scroll.direction == GDK_SCROLL_SMOOTH) scroll_by(event->scroll.delta_y * 32);
         else scroll_by(event->scroll.direction == GDK_SCROLL_UP ? -48 : 48);
         break;

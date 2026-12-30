@@ -83,14 +83,14 @@ gboolean snapshot(Snapshot *s) {
         g_array_append_val(s->list, p);
     }
     mach_port_t host = mach_host_self();
-    host_cpu_load_info_data_t cpu;
+    host_cpu_load_info_data_t cpu = {};
     mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
     if (host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&cpu, &n) == KERN_SUCCESS) {
         for (int i = 0; i < CPU_STATE_MAX; i++)
             s->total += cpu.cpu_ticks[i];
         s->idle = cpu.cpu_ticks[CPU_STATE_IDLE];
     }
-    vm_statistics64_data_t vm;
+    vm_statistics64_data_t vm = {};
     n = HOST_VM_INFO64_COUNT;
     if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &n) == KERN_SUCCESS) {
         gint64 pages = (gint64)vm.active_count + vm.inactive_count + vm.wire_count + vm.speculative_count +
@@ -136,8 +136,6 @@ static void accessory(GPtrArray *rows, CFDictionaryRef d) {
 
 static void accessories(GPtrArray *rows) {
     g_autofree char *xml = command(NULL, (const char *[]){"/usr/bin/pmset", "-g", "accps", "-xml", NULL});
-    guint start = rows->len;
-    row(rows, "Bluetooth batteries", NULL);
     if (!xml) row(rows, "Bluetooth", "Unavailable");
     const char *p = xml;
     while (p && (p = strstr(p, "<?xml"))) {
@@ -151,7 +149,6 @@ static void accessories(GPtrArray *rows) {
         CFRelease(bytes);
         p = end;
     }
-    if (rows->len == start + 1) g_ptr_array_remove_index(rows, start);
 }
 
 typedef struct {
@@ -228,7 +225,6 @@ static void temperatures(Request *request, io_connect_t connection) {
 
 void sensors(Request *request) {
     GPtrArray *rows = request->rows;
-    row(rows, "System", NULL);
     io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMCKeysEndpoint"));
     if (service) {
         io_connect_t connection;
@@ -238,14 +234,12 @@ void sensors(Request *request) {
         }
         IOObjectRelease(service);
     }
-    if (rows->len == 1) row(rows, "CPU", "Unavailable");
+    if (!rows->len) row(rows, "CPU", "Unavailable");
     if (!current(request)) return;
     accessories(rows);
     struct statfs fs = {0};
     statfs(g_get_home_dir(), &fs);
-    guint64 available = fs.f_bavail * fs.f_bsize;
-    row(rows, fs.f_blocks && available < 26843545600ULL ? "Low disk space" : "Disk space", NULL);
-    disk(rows, "Mac", available, fs.f_blocks * fs.f_bsize);
+    home_disk(rows, fs.f_bavail * fs.f_bsize, fs.f_blocks * fs.f_bsize);
     const char *sd = g_getenv("SD_MOUNT");
     if (sd && *sd) {
         if (statfs(sd, &fs) || strcmp(fs.f_mntonname, sd)) disk(rows, "SD card", 0, 0);

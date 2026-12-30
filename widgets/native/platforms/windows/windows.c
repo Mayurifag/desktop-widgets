@@ -89,7 +89,6 @@ static void bluetooth(GPtrArray *rows) {
     HDEVINFO devices = SetupDiGetClassDevsW(&GUID_DEVCLASS_BLUETOOTH, NULL, NULL, DIGCF_PRESENT);
     if (devices == INVALID_HANDLE_VALUE) return;
     SP_DEVINFO_DATA info = {.cbSize = sizeof info};
-    gboolean heading = FALSE;
     for (DWORD i = 0; SetupDiEnumDeviceInfo(devices, i, &info); i++) {
         DEVPROPTYPE type;
         BYTE level;
@@ -100,8 +99,6 @@ static void bluetooth(GPtrArray *rows) {
         if (!SetupDiGetDeviceRegistryPropertyW(devices, &info, SPDRP_FRIENDLYNAME, NULL, (BYTE *)label,
                                                sizeof label - sizeof *label, NULL))
             wcscpy(label, L"Bluetooth device");
-        if (!heading) row(rows, "Bluetooth batteries", NULL);
-        heading = TRUE;
         g_autofree char *name = g_utf16_to_utf8(label, -1, NULL, NULL, NULL);
         g_autofree char *value = g_strdup_printf("%u%%", level);
         row(rows, name ? name : "Bluetooth device", value);
@@ -111,13 +108,11 @@ static void bluetooth(GPtrArray *rows) {
 
 void sensors(Request *request) {
     GPtrArray *rows = request->rows;
-    row(rows, "System", NULL);
     bluetooth(rows);
     g_autofree gunichar2 *home = g_utf8_to_utf16(g_get_home_dir(), -1, NULL, NULL, NULL);
     ULARGE_INTEGER available = {0}, total = {0};
     if (home) GetDiskFreeSpaceExW(home, &available, &total, NULL);
-    row(rows, total.QuadPart && available.QuadPart < 26843545600ULL ? "Low disk space" : "Disk space", NULL);
-    disk(rows, "Home", available.QuadPart, total.QuadPart);
+    home_disk(rows, available.QuadPart, total.QuadPart);
     const char *path = g_getenv("SD_MOUNT");
     if (path && *path) {
         g_autofree gunichar2 *sd = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
@@ -291,9 +286,12 @@ static LRESULT CALLBACK handle(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE:
         pointer(-1, -1, FALSE);
         return 0;
-    case WM_MOUSEWHEEL:
+    case WM_MOUSEWHEEL: {
+        POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (ScreenToClient(w, &p)) pointer(p.x / scale, p.y / scale, FALSE);
         scroll_by(-GET_WHEEL_DELTA_WPARAM(wp) * 48. / WHEEL_DELTA);
         return 0;
+    }
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;

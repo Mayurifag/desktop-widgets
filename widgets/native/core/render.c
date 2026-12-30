@@ -20,11 +20,12 @@ struct Canvas {
     PangoLayout *layout;
     PangoFontDescription *font;
     PangoAttrList *digits;
-    int y;
+    int y, viewport;
+    Hover hover;
 };
 
 typedef struct {
-    int x, y, width;
+    int x, y, width, height;
     Click click;
     int value;
 } Button;
@@ -32,6 +33,10 @@ typedef struct {
 static int offset, maximum;
 static GArray *buttons, *details;
 static double mouse_x = -1, mouse_y = -1;
+static struct {
+    int top, height, limit;
+    double *position;
+} list;
 
 static void color(cairo_t *cr, int rgb) {
     cairo_set_source_rgb(cr, (rgb >> 16) / 255., ((rgb >> 8) & 255) / 255., (rgb & 255) / 255.);
@@ -83,16 +88,20 @@ static void clock_text(const char *zone, char value[8]) {
 #endif
 }
 
+static gboolean show_detail(Canvas *c, const char *detail) {
+    if (!detail || !*detail) return FALSE;
+    g_array_append_val(details, c->y);
+    if (mouse_x < 0 || mouse_x >= WIDTH || mouse_y < c->y || mouse_y >= c->y + 18) return FALSE;
+    text(c, detail, 12, 200, TEXT, FALSE, PANGO_ALIGN_LEFT);
+    return TRUE;
+}
+
 void draw_pair(Canvas *c, const Row *r) {
     if (!c->cr) {
         c->y += 18;
         return;
     }
-    if (r->detail && *r->detail) g_array_append_val(details, c->y);
-    gboolean over = mouse_x >= 0 && mouse_x < WIDTH && mouse_y >= c->y && mouse_y < c->y + 18;
-    if (over && r->detail && *r->detail) {
-        text(c, r->detail, 12, 200, TEXT, FALSE, PANGO_ALIGN_LEFT);
-    } else {
+    if (!show_detail(c, r->detail)) {
         int right = 212;
         if (r->zone) {
             char clock[8];
@@ -111,26 +120,95 @@ void draw_pair(Canvas *c, const Row *r) {
 void advance(Canvas *c, int height) { c->y += height; }
 
 static gboolean inside(Button b) {
-    return mouse_x >= b.x && mouse_x < b.x + b.width && mouse_y >= b.y && mouse_y < b.y + 21;
+    return mouse_x >= b.x && mouse_x < b.x + b.width && mouse_y >= b.y && mouse_y < b.y + b.height;
 }
 
-static void control(Canvas *c, const char *label, int x, int w, gboolean bold, PangoAlignment align, Click click,
-                    int value) {
-    if (!c->cr) return;
-    Button b = {x, c->y, w, click, value};
-    if (click) {
-        g_array_append_val(buttons, b);
-        if (inside(b)) box(c->cr, x, c->y, w, 21, 4, HOVER);
+static void clickable(Canvas *c, int x, int w, Click click, int value) {
+    Button b = {x, c->y, w, 21, click, value};
+    g_array_append_val(buttons, b);
+    if (inside(b)) box(c->cr, x, c->y, w, 21, 4, HOVER);
+}
+
+static void avatar(Canvas *c, const Row *r) {
+    cairo_save(c->cr);
+    cairo_arc(c->cr, 20, c->y + 10, 8, 0, 2 * G_PI);
+    if (r->avatar) {
+        cairo_clip(c->cr);
+        cairo_translate(c->cr, 12, c->y + 2);
+        cairo_scale(c->cr, 16. / (double)AVATAR_SIZE, 16. / (double)AVATAR_SIZE);
+        cairo_surface_t *image = cairo_image_surface_create_for_data(r->avatar, CAIRO_FORMAT_ARGB32, AVATAR_SIZE,
+                                                                     AVATAR_SIZE, AVATAR_SIZE * 4);
+        cairo_set_source_surface(c->cr, image, 0, 0);
+        cairo_paint(c->cr);
+        cairo_surface_destroy(image);
+    } else {
+        color(c->cr, MUTED);
+        cairo_fill(c->cr);
+        char initial[7] = {};
+        g_unichar_to_utf8(g_unichar_toupper(g_utf8_get_char(r->label)), initial);
+        text(c, initial, 12, 16, BACKGROUND, TRUE, PANGO_ALIGN_CENTER);
     }
-    text(c, label, x, w, bold ? TEXT : MUTED, bold, align);
+    cairo_restore(c->cr);
+}
+
+void scroll_list(Canvas *c, GPtrArray *rows, guint visible, double *position, Click click) {
+    const int step = 21, height = (int)MIN(visible, rows->len) * step;
+    if (!c->cr) {
+        c->y += height;
+        return;
+    }
+    list.top = c->y;
+    list.height = height;
+    list.limit = (int)rows->len * step - height;
+    list.position = position;
+    *position = MIN(*position, list.limit);
+    int start = (int)round(*position), bottom = c->y + height;
+    cairo_save(c->cr);
+    cairo_rectangle(c->cr, 0, c->y, WIDTH, height);
+    cairo_clip(c->cr);
+    c->y -= start % step;
+    guint count = 0;
+    for (int i = start / step; c->y < bottom; i++, c->y += step) {
+        Row *r = rows->pdata[i];
+        int top = MAX(c->y, list.top);
+        Button b = {6, top, WIDTH - 12, MIN(bottom, c->y + step) - top, click, i};
+        g_array_append_val(buttons, b);
+        if (top < c->viewport && top + b.height > 0 && count < G_N_ELEMENTS(c->hover.visible))
+            c->hover.visible[count++] = r->url;
+        if (inside(b)) {
+            box(c->cr, b.x, c->y, b.width, step, 4, HOVER);
+            c->hover.url = r->url;
+            c->hover.y = top + b.height / 2;
+        }
+        avatar(c, r);
+        int w = text(c, r->value, 144, 68, MUTED, FALSE, PANGO_ALIGN_RIGHT);
+        text(c, r->label, 34, 170 - w, TEXT, FALSE, PANGO_ALIGN_LEFT);
+    }
+    cairo_restore(c->cr);
+    c->y = bottom;
+}
+
+void toggle(Canvas *c, const Row *r, gboolean on, Click click, int value) {
+    if (c->cr) {
+        if (click) clickable(c, 6, WIDTH - 12, click, value);
+        text(c, r->value, 188, 24, on ? ADDED : MUTED, on, PANGO_ALIGN_RIGHT);
+        int w = text(c, r->suffix, 112, 70, MUTED, FALSE, PANGO_ALIGN_RIGHT);
+        text(c, r->label, 12, 162 - w, TEXT, TRUE, PANGO_ALIGN_LEFT);
+    }
+    c->y += 21;
 }
 
 void button(Canvas *c, const char *label, int x, int width, gboolean selected, Click click, int value) {
-    control(c, label, x, width, selected, PANGO_ALIGN_CENTER, selected ? NULL : click, value);
+    if (!c->cr) return;
+    if (selected) {
+        box(c->cr, x, c->y, width, 21, 4, HOVER);
+        box(c->cr, x + width / 2 - 7, c->y + 18, 14, 2, 1, TEXT);
+    } else if (click) clickable(c, x, width, click, value);
+    text(c, label, x, width, selected ? TEXT : MUTED, selected, PANGO_ALIGN_CENTER);
 }
 
-void heading(Canvas *c, const char *title, Click click) {
-    control(c, title, 12, click ? 110 : 200, TRUE, PANGO_ALIGN_LEFT, click, 0);
+void heading(Canvas *c, const char *title, const char *detail) {
+    if (c->cr && !show_detail(c, detail)) text(c, title, 12, 200, TEXT, TRUE, PANGO_ALIGN_LEFT);
     c->y += 21;
 }
 
@@ -145,32 +223,21 @@ void draw_rows(Canvas *c, GPtrArray *rows, guint first) {
     }
 }
 
-static void content(Canvas *c, Widget *w) {
-    if (w->render) w->render(c, w->rows);
-    else draw_rows(c, w->rows, 0);
+static guint card(Canvas *c, guint first) {
+    guint i = first;
+    do {
+        Widget *w = widgets[i++];
+        if (!w->rows || !w->rows->len) continue;
+        if (w->render) w->render(c, w->rows);
+        else draw_rows(c, w->rows, 0);
+    } while (i < widget_count && widgets[first]->summary && widgets[i]->summary);
+    return i;
 }
 
-void render(cairo_t *cr, int viewport) {
-    const guint count = widget_count;
-    int heights[count] = {};
-    int total = -8;
-    for (guint i = 0; i < count; i++) {
-        Widget *w = widgets[i];
-        if (!w->rows || !w->rows->len) continue;
-        Canvas measure = {0};
-        content(&measure, w);
-        heights[i] = measure.y + 16;
-        total += heights[i] + 8;
-    }
-    maximum = MAX(0, total - viewport);
-    offset = MIN(offset, maximum);
-    if (!buttons) buttons = g_array_new(FALSE, FALSE, sizeof(Button));
-    g_array_set_size(buttons, 0);
-    if (!details) details = g_array_new(FALSE, FALSE, sizeof(int));
-    g_array_set_size(details, 0);
-    Canvas c = {cr, pango_cairo_create_layout(cr), pango_font_description_new(), pango_attr_list_new(), -offset};
+static Canvas canvas(cairo_t *cr, int viewport) {
+    Canvas c = {cr, pango_cairo_create_layout(cr), pango_font_description_new(), pango_attr_list_new(), 0, viewport,
+                {}};
     pango_attr_list_insert(c.digits, pango_attr_font_features_new("tnum=1"));
-    if (placement.bottom && total < viewport) c.y = viewport - total;
 #ifdef __APPLE__
     pango_font_description_set_family(c.font, "system-ui");
     pango_font_description_set_absolute_size(c.font, 11 * PANGO_SCALE);
@@ -185,19 +252,63 @@ void render(cairo_t *cr, int viewport) {
 #endif
     pango_layout_set_ellipsize(c.layout, PANGO_ELLIPSIZE_END);
     pango_layout_set_single_paragraph_mode(c.layout, TRUE);
+    return c;
+}
+
+static void release_canvas(Canvas *c) {
+    pango_attr_list_unref(c->digits);
+    pango_font_description_free(c->font);
+    g_object_unref(c->layout);
+}
+
+int render_sheet(cairo_t *cr, GPtrArray *rows) {
+    if (!rows || !rows->len) return 0;
+    Canvas measure = {};
+    draw_rows(&measure, rows, 0);
+    int height = measure.y + 16;
+    if (cr) {
+        Canvas c = canvas(cr, height);
+        box(cr, 0, 0, WIDTH, height, 8, BACKGROUND);
+        c.y = 8;
+        draw_rows(&c, rows, 0);
+        release_canvas(&c);
+    }
+    return height;
+}
+
+Hover render(cairo_t *cr, int viewport) {
+    const guint count = widget_count;
+    int heights[count] = {};
+    int total = -8;
+    for (guint i = 0; i < count;) {
+        Canvas measure = {0};
+        guint first = i;
+        i = card(&measure, first);
+        if (!measure.y) continue;
+        heights[first] = measure.y + 16;
+        total += heights[first] + 8;
+    }
+    maximum = MAX(0, total - viewport);
+    offset = MIN(offset, maximum);
+    if (!buttons) buttons = g_array_new(FALSE, FALSE, sizeof(Button));
+    g_array_set_size(buttons, 0);
+    list.position = NULL;
+    if (!details) details = g_array_new(FALSE, FALSE, sizeof(int));
+    g_array_set_size(details, 0);
+    Canvas c = canvas(cr, viewport);
+    c.y = placement.bottom && total < viewport ? viewport - total : -offset;
     for (guint i = 0; i < count; i++) {
         if (!heights[i]) continue;
         int next = c.y + heights[i] + 8;
         if (c.y < viewport && c.y + heights[i] > 0) {
             box(c.cr, 0, c.y, WIDTH, heights[i], 8, BACKGROUND);
             c.y += 8;
-            content(&c, widgets[i]);
+            card(&c, i);
         }
         c.y = next;
     }
-    pango_attr_list_unref(c.digits);
-    pango_font_description_free(c.font);
-    g_object_unref(c.layout);
+    release_canvas(&c);
+    return c.hover;
 }
 
 static int hit(void) {
@@ -224,6 +335,15 @@ void pointer(double x, double y, gboolean click) {
 }
 
 void scroll_by(double delta) {
+    if (list.position && list.limit && mouse_x >= 0 && mouse_x < WIDTH && mouse_y >= list.top &&
+        mouse_y < list.top + list.height) {
+        double pos = CLAMP(*list.position + delta, 0, list.limit);
+        if (pos != *list.position) {
+            *list.position = pos;
+            redraw();
+        }
+        return;
+    }
     int next = CLAMP(offset + (int)round(delta), 0, maximum);
     if (offset == next) return;
     offset = next;

@@ -1,0 +1,9 @@
+--- a/glib/gstrfuncs.h
++++ b/glib/gstrfuncs.h
+@@ -566,6 +566,5 @@ g_set_str_take (char **str_pointer,
+   g_free (*str_pointer);
+   *str_pointer = new_str;
+-  new_str = NULL;  /* stolen */
+
+   return TRUE;
+ }

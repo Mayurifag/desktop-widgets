@@ -1,21 +1,18 @@
 #include "desktop.h"
 
-void format_size(char out[64], guint64 bytes) {
-    if (bytes >= 1000000000) g_snprintf(out, 64, "%.1f GB", (double)bytes / 1e9);
-    else if (bytes >= 1000000) g_snprintf(out, 64, "%.0f MB", (double)bytes / 1e6);
-    else if (bytes >= 1000) g_snprintf(out, 64, "%.0f kB", (double)bytes / 1e3);
-    else g_snprintf(out, 64, "%" G_GUINT64_FORMAT " B", bytes);
-}
-
 void disk(GPtrArray *rows, const char *name, guint64 available, guint64 total) {
     if (!total) {
         row(rows, name, "Not mounted");
         return;
     }
     char value[64];
-    g_snprintf(value, sizeof value, "%.1f GB · %.0f%% free", (double)available / 1e9,
+    g_snprintf(value, sizeof value, "%.1f GB · %.0f%% free", (double)available / GiB,
                100.0 * (double)available / (double)total);
     row(rows, name, value);
+}
+
+void home_disk(GPtrArray *rows, guint64 available, guint64 total) {
+    disk(rows, total && available < 25ULL * GiB ? "Low disk space" : "Disk space", available, total);
 }
 
 void thermal_row(GPtrArray *rows, double temperature, const GArray *fans) {
@@ -37,7 +34,6 @@ void thermal_row(GPtrArray *rows, double temperature, const GArray *fans) {
 }
 
 static void draw(Canvas *c, GPtrArray *rows) {
-    heading(c, ((Row *)rows->pdata[0])->label, NULL);
     char value[64] = "Unavailable";
     if (power.known && power.percent >= 0) {
         char eta[40];
@@ -53,7 +49,8 @@ static void draw(Canvas *c, GPtrArray *rows) {
     char *label = "Battery";
 #endif
     if (!power.known || power.percent >= 0) draw_pair(c, &(Row){.label = label, .value = value});
-    draw_rows(c, rows, 1);
+    draw_rows(c, rows, 0);
 }
 
-Widget system_widget = {.id = "system", .ac = 60, .battery = 60, .power = TRUE, .collect = sensors, .render = draw};
+Widget system_widget = {
+    .id = "system", .ac = 60, .battery = 60, .power = TRUE, .summary = TRUE, .collect = sensors, .render = draw};

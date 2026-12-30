@@ -2,7 +2,7 @@
 #include "fields.h"
 
 enum { OFF = 1, NORMAL, TCP, UDP };
-static const char *const modes[] = {[OFF] = "Off", [NORMAL] = "Normal", [TCP] = "Italy TCP", [UDP] = "Italy UDP"};
+static const char *const modes[] = {[OFF] = "Off", [NORMAL] = "Normal", [TCP] = "🇮🇹  TCP", [UDP] = "🇮🇹  UDP"};
 static int mode, switching;
 static gboolean failed;
 
@@ -58,20 +58,28 @@ static void routing(Request *request) {
     const char *title = string(json_object_object_get(card, "heading"));
     json_object *rows = json_object_object_get(card, "rows");
     if (!title || !json_object_is_type(rows, json_type_array)) {
-        row(request->rows, "sing-box", NULL);
-        row(request->rows, "Status", "Unavailable");
+        row(request->rows, "sing-box · Unavailable", NULL);
+    } else if (!strcmp(title, "sing-box · Unknown")) {
+        row(request->rows, "sing-box · Mode unreadable", NULL);
     } else {
-        row(request->rows, title, NULL);
+        Row *header = row(request->rows, title, NULL);
         if (!strcmp(title, "sing-box · Off")) request->result = OFF;
         for (size_t i = 0; i < json_object_array_length(rows); i++) {
             json_object *fields = item(rows, i);
             const char *label = string(item(fields, 0)), *value = string(item(fields, 1));
             const char *detail = string(item(fields, 2));
-            if (!label || !value) continue;
-            row(request->rows, label, value)->detail = g_strdup(detail);
-            if (!g_strcmp0(detail, "direct")) request->result = NORMAL;
-            if (!g_strcmp0(detail, "travel-tcp")) request->result = TCP;
-            if (!g_strcmp0(detail, "travel-udp")) request->result = UDP;
+            if (!label || !value || request->result == OFF) continue;
+            if (!g_strcmp0(detail, "direct")) {
+                request->result = NORMAL;
+                g_free(header->detail);
+                header->detail = g_strdup("Direct by default");
+            } else if (!g_strcmp0(detail, "travel-tcp") || !g_strcmp0(detail, "travel-udp")) {
+                request->result = !strcmp(detail, "travel-tcp") ? TCP : UDP;
+                g_free(header->detail);
+                header->detail = g_strdup_printf("Italy · %s", value);
+            } else if (g_strcmp0(detail, "proxy_it")) {
+                row(request->rows, label, value)->detail = g_strdup(detail);
+            }
         }
     }
     json_object_put(card);
@@ -91,22 +99,23 @@ static gboolean finish(Request *request) {
 static void select_mode(int target);
 
 static void draw(Canvas *c, GPtrArray *rows) {
+    Row *header = rows->pdata[0];
     if (switching) {
         char title[80];
         g_snprintf(title, sizeof title, "Switching to %s…", modes[switching]);
         heading(c, switching == OFF ? "Turning off sing-box…" : title, NULL);
-    } else heading(c, ((Row *)rows->pdata[0])->label, NULL);
+    } else heading(c, mode ? "sing-box" : header->label, header->detail);
     draw_rows(c, rows, 1);
     if (mode) {
         Click click = switching ? NULL : select_mode;
         advance(c, 3);
-        button(c, modes[OFF], 6, 26, mode == OFF, click, OFF);
-        button(c, modes[NORMAL], 33, 50, mode == NORMAL, click, NORMAL);
-        button(c, modes[TCP], 84, 66, mode == TCP, click, TCP);
-        button(c, modes[UDP], 151, 67, mode == UDP, click, UDP);
+        button(c, modes[OFF], 6, 32, mode == OFF, click, OFF);
+        button(c, modes[NORMAL], 40, 56, mode == NORMAL, click, NORMAL);
+        button(c, modes[TCP], 98, 59, mode == TCP, click, TCP);
+        button(c, modes[UDP], 159, 59, mode == UDP, click, UDP);
         advance(c, 21);
     }
-    if (failed) draw_pair(c, &(Row){.label = "Switch failed. Try again later.", .value = ""});
+    if (failed) draw_pair(c, &(Row){.label = "Switch failed", .value = ""});
 }
 
 Widget routing_widget = {

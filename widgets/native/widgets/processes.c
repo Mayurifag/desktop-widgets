@@ -1,5 +1,12 @@
 #include "desktop.h"
 
+static void format_memory(char out[64], guint64 bytes) {
+    if (bytes >= GiB) g_snprintf(out, 64, "%.1f GB", (double)bytes / GiB);
+    else if (bytes >= MiB) g_snprintf(out, 64, "%.0f MB", (double)bytes / MiB);
+    else if (bytes >= KiB) g_snprintf(out, 64, "%.0f KB", (double)bytes / KiB);
+    else g_snprintf(out, 64, "%" G_GUINT64_FORMAT " B", bytes);
+}
+
 typedef struct {
     const char *name;
     double cpu;
@@ -42,7 +49,7 @@ static void rank(GPtrArray *rows, GHashTable *groups, gboolean ram) {
     for (size_t i = 0; i < G_N_ELEMENTS(top) && top[i]; i++) {
         Group *g = top[i];
         char text[64];
-        if (ram) format_size(text, g->memory);
+        if (ram) format_memory(text, g->memory);
         else g_snprintf(text, sizeof text, "%.1f%%", g->cpu);
         row(rows, g->name, text)->detail =
             g_strdup_printf("%s (%u %s)", g->name, g->count, g->count == 1 ? "process" : "processes");
@@ -102,14 +109,15 @@ static void processes(Request *request) {
         group->memory += p->memory;
         group->count++;
     }
-    char title[128] = "Top CPU";
+    char title[128] = "CPU";
     guint64 elapsed = sample.total - previous.total, idle = sample.idle - previous.idle;
     if (sample.total > previous.total && idle <= elapsed)
-        g_snprintf(title, sizeof title, "Top CPU · %.1f%% used", 100.0 * (double)(elapsed - idle) / (double)elapsed);
+        g_snprintf(title, sizeof title, "CPU · %.1f%% used", 100.0 * (double)(elapsed - idle) / (double)elapsed);
     row(request->rows, title, NULL);
     rank(request->rows, groups, FALSE);
-    g_snprintf(title, sizeof title, "Top RAM · %.1f / %.1f GB", (double)sample.used / 1e9, (double)sample.ram / 1e9);
-    row(request->rows, sample.ram ? title : "Top RAM", NULL);
+    g_snprintf(title, sizeof title, "RAM used · %.1f / %.*f GB", (double)sample.used / GiB, sample.ram % GiB != 0,
+               (double)sample.ram / GiB);
+    row(request->rows, sample.ram ? title : "RAM", NULL);
     rank(request->rows, groups, TRUE);
     g_array_unref(previous.list);
     previous = sample;

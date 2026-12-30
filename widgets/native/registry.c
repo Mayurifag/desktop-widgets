@@ -27,6 +27,28 @@ char *settings_path(const char *name) {
     return g_build_filename(g_get_home_dir(), ".config", "ubersicht-widgets", name, NULL);
 }
 
+json_object *read_settings_object(const char *name, GError **error) {
+    g_autofree char *path = settings_path(name);
+    g_autofree char *text = NULL;
+    gsize length;
+    if (!g_file_get_contents(path, &text, &length, error)) return NULL;
+    if (length >= G_MAXINT || !g_utf8_validate_len(text, length, NULL)) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                            length >= G_MAXINT ? "File too large." : "Expected UTF-8 text without NUL bytes.");
+        return NULL;
+    }
+    json_tokener *parser = json_tokener_new();
+    json_tokener_set_flags(parser, JSON_TOKENER_STRICT);
+    json_object *object = json_tokener_parse_ex(parser, text, (int)length + 1);
+    enum json_tokener_error status = json_tokener_get_error(parser);
+    json_tokener_free(parser);
+    if (status == json_tokener_success && json_object_is_type(object, json_type_object)) return object;
+    json_object_put(object);
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                        status == json_tokener_success ? "Expected a JSON object." : json_tokener_error_desc(status));
+    return NULL;
+}
+
 static void invalid(const char *message) G_GNUC_NORETURN;
 static void invalid(const char *message) {
     g_printerr("desktop.json: %s\n", message);
@@ -57,7 +79,7 @@ static void intervals(json_object *values) {
     if (!json_object_is_type(values, json_type_object)) invalid("Expected an object for intervals.");
     json_object_object_foreach(values, id, times) {
         Widget *widget = lookup(id);
-        if (widget->on_minute) invalid("Clock-only widgets update each minute. Remove their intervals.");
+        if (!widget->collect) invalid("Only polling widgets accept intervals.");
         if (!json_object_is_type(times, json_type_object)) invalid("Expected ac or battery intervals.");
         json_object_object_foreach(times, key, value) {
             int seconds = number(value, 1, 86400, "Use whole seconds from 1 to 86400.");
@@ -69,7 +91,6 @@ static void intervals(json_object *values) {
 }
 
 static void layout(json_object *config) {
-    if (!json_object_is_type(config, json_type_object)) invalid("Expected a JSON object.");
     json_object_object_foreach(config, key, value) {
         if (!strcmp(key, "widgets")) {
             if (!json_object_is_type(value, json_type_array)) invalid("Expected an array of widget names.");
@@ -106,22 +127,14 @@ void configure(void) {
     for (guint i = 0; i < widget_count; i++) {
         Widget *w = registry[i];
         gboolean timed = w->collect && w->ac >= 1 && w->ac <= 86400 && w->battery >= 1 && w->battery <= 86400;
-        if (!w->id || !*w->id || lookup(w->id) != w || (w->on_minute ? w->collect != NULL : !timed))
+        int sources = (w->load != NULL) + (w->on_minute != NULL) + (w->collect != NULL);
+        if (!w->id || !*w->id || lookup(w->id) != w || sources != 1 || (w->collect && !timed))
             g_error("Invalid widget registration at position %u", i + 1);
         widgets[i] = w;
     }
-    g_autofree char *path = settings_path("desktop.json");
-    g_autofree char *text = NULL;
     g_autoptr(GError) error = NULL;
-    gsize length;
-    if (g_file_get_contents(path, &text, &length, &error)) {
-        if (length >= G_MAXINT || strlen(text) != length) invalid("Invalid file length.");
-        json_tokener *parser = json_tokener_new();
-        json_tokener_set_flags(parser, JSON_TOKENER_STRICT | JSON_TOKENER_VALIDATE_UTF8);
-        json_object *config = json_tokener_parse_ex(parser, text, (int)length + 1);
-        enum json_tokener_error status = json_tokener_get_error(parser);
-        json_tokener_free(parser);
-        if (status != json_tokener_success) invalid(json_tokener_error_desc(status));
+    json_object *config = read_settings_object("desktop.json", &error);
+    if (config) {
         layout(config);
         json_object_put(config);
     } else if (!g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) invalid(error->message);

@@ -5,9 +5,9 @@ const MiB = 1024 ** 2;
 export const GiB = 1024 ** 3;
 export const formatMemory = (bytes) => {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < MiB) return `${Math.round(bytes / 1024)} KiB`;
-  if (bytes < GiB) return `${Math.round(bytes / MiB)} MiB`;
-  return `${(bytes / GiB).toFixed(1)} GiB`;
+  if (bytes < MiB) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < GiB) return `${Math.round(bytes / MiB)} MB`;
+  return `${(bytes / GiB).toFixed(1)} GB`;
 };
 
 export const readSensors = () => {

@@ -51,19 +51,19 @@ static gboolean early_close(const GDate *date) {
            (month == 11 && g_date_get_weekday(date) == G_DATE_FRIDAY && day >= 23 && day <= 29);
 }
 
-static void countdown(GPtrArray *rows, gboolean open, int minutes) {
+static void countdown(GPtrArray *rows, gboolean open, int minutes, const char *status) {
     char text[32];
     if (minutes >= 1440)
         g_snprintf(text, sizeof text, "%dd %dh %02dm", minutes / 1440, minutes / 60 % 24, minutes % 60);
     else if (minutes >= 60) g_snprintf(text, sizeof text, "%dh %02dm", minutes / 60, minutes % 60);
     else g_snprintf(text, sizeof text, "%dm", minutes);
-    row(rows, open ? "Closes in" : "Opens in", text);
+    Row *market = row(rows, open ? "Nasdaq closes in" : "Nasdaq opens in", text);
+    market->detail = g_strdup_printf("Nasdaq · %s", status);
 }
 
 static void nasdaq(GPtrArray *rows, gint64 unix_seconds) {
     if (!eastern) {
-        row(rows, "Nasdaq", NULL);
-        row(rows, "New York time unavailable", "");
+        row(rows, "Nasdaq", "New York time unavailable");
         return;
     }
     g_autoptr(GDateTime) utc = g_date_time_new_from_unix_utc(unix_seconds);
@@ -76,9 +76,6 @@ static void nasdaq(GPtrArray *rows, gint64 unix_seconds) {
     int end = early_close(&date) ? EARLY : CLOSE;
     gboolean open = !closed && minute >= OPEN && minute < end;
     const char *status = closed ? closed : end == EARLY ? "Early close" : open ? "Open" : "Closed";
-    char title[64];
-    g_snprintf(title, sizeof title, "Nasdaq · %s", status);
-    row(rows, title, NULL);
     if (closed || minute >= end) {
         do {
             g_date_add_days(&date, 1);
@@ -88,7 +85,7 @@ static void nasdaq(GPtrArray *rows, gint64 unix_seconds) {
     g_autoptr(GDateTime) event = g_date_time_new(eastern, g_date_get_year(&date), (int)g_date_get_month(&date),
                                                  g_date_get_day(&date), target / 60, target % 60, 0);
     GTimeSpan remaining = g_date_time_difference(event, now);
-    countdown(rows, open, (int)((remaining + G_TIME_SPAN_MINUTE - 1) / G_TIME_SPAN_MINUTE));
+    countdown(rows, open, (int)((remaining + G_TIME_SPAN_MINUTE - 1) / G_TIME_SPAN_MINUTE), status);
 }
 
-Widget nasdaq_widget = {.id = "nasdaq", .init = init, .on_minute = nasdaq};
+Widget nasdaq_widget = {.id = "nasdaq", .summary = TRUE, .init = init, .on_minute = nasdaq};
