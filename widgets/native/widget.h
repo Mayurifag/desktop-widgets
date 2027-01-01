@@ -14,7 +14,9 @@ typedef struct {
 
 enum { AVATAR_SIZE = 32, AVATAR_BYTES = AVATAR_SIZE * AVATAR_SIZE * 4 };
 
-enum { BYTES_PER_KB = 1000, BYTES_PER_MB = 1000 * BYTES_PER_KB, BYTES_PER_GB = 1000 * BYTES_PER_MB };
+#define BYTES_PER_KB 1000
+#define BYTES_PER_MB (1000 * BYTES_PER_KB)
+#define BYTES_PER_GB (1000 * BYTES_PER_MB)
 
 typedef struct {
     Widget *widget;
