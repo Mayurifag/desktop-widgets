@@ -37,7 +37,11 @@ gboolean current(const Request *request) {
 static void collect(gpointer data, gpointer context) {
     (void)context;
     Request *request = data;
-    if (current(request)) request->widget->collect(request);
+    int action = g_atomic_int_get(&request->queued_action);
+    if (current(request) && (!action || g_atomic_int_exchange(&request->queued_action, 0))) {
+        request->action = action;
+        request->widget->collect(request);
+    }
     post_result(request);
 }
 
@@ -69,10 +73,10 @@ static void start(Widget *w) {
     request->widget = w;
     request->generation = g_atomic_int_get(&generation);
     request->rows = g_ptr_array_new_with_free_func(free_row);
-    request->action = w->action;
+    request->queued_action = w->action;
     w->action = 0;
     w->refresh = FALSE;
-    w->pending = TRUE;
+    w->pending = request;
     if (!g_thread_pool_push(workers, request, NULL)) g_error("Cannot queue refresh");
 }
 
@@ -140,8 +144,14 @@ void visibility(gboolean show) {
     if (!show) {
         g_atomic_int_inc(&generation);
         arm_timer(0);
-        for (guint i = 0; i < widget_count; i++)
-            if (widgets[i]->hide) widgets[i]->hide();
+        for (guint i = 0; i < widget_count; i++) {
+            Widget *w = widgets[i];
+            if ((w->pending && g_atomic_int_exchange(&w->pending->queued_action, 0)) || w->action) {
+                w->action = 0;
+                if (w->cancel_action) w->cancel_action();
+            }
+            if (w->hide) w->hide();
+        }
         return;
     }
     power_due = 0;
@@ -156,6 +166,10 @@ void power_changed(void) {
 }
 
 void refresh_widget(Widget *w, int action) {
+    if (action && !visible) {
+        if (w->cancel_action) w->cancel_action();
+        return;
+    }
     w->refresh = TRUE;
     w->action = action;
     w->due = 0;
@@ -178,7 +192,7 @@ static gboolean equal_rows(GPtrArray *a, GPtrArray *b) {
 
 void complete(Request *request) {
     Widget *w = request->widget;
-    w->pending = FALSE;
+    w->pending = NULL;
     if (current(request)) {
         gboolean changed = w->finish && w->finish(request);
         if (!request->action && !equal_rows(w->rows, request->rows)) {

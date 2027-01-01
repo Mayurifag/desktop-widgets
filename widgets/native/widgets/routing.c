@@ -96,6 +96,8 @@ static gboolean finish(Request *request) {
     return changed;
 }
 
+static void cancel_action(void) { switching = 0; }
+
 static void select_mode(int target);
 
 static void draw(Canvas *c, GPtrArray *rows) {
@@ -118,8 +120,13 @@ static void draw(Canvas *c, GPtrArray *rows) {
     if (failed) draw_pair(c, &(Row){.label = "Switch failed", .value = ""});
 }
 
-Widget routing_widget = {
-    .id = "routing", .ac = 15, .battery = 15, .collect = routing, .finish = finish, .render = draw};
+Widget routing_widget = {.id = "routing",
+                         .ac = 15,
+                         .battery = 15,
+                         .cancel_action = cancel_action,
+                         .collect = routing,
+                         .finish = finish,
+                         .render = draw};
 
 static void select_mode(int target) {
     if (switching || target == mode) return;

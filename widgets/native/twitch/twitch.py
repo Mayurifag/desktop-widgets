@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -106,10 +107,10 @@ async def following(session, credentials):
 
 
 async def avatar(session, url):
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.hostname != "static-cdn.jtvnw.net":
-        return None
     try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.hostname != "static-cdn.jtvnw.net":
+            return None
         async with session.get(url, allow_redirects=False) as response:
             if response.status != 200:
                 return None
@@ -140,27 +141,36 @@ async def profiles(session, credentials, streams):
 
 
 async def add_avatars(session, streams):
+    by_url = {}
+    for stream in streams.values():
+        url = stream.get("image")
+        if isinstance(url, str) and url:
+            by_url.setdefault(url, []).append(stream)
     try:
         cache = json.loads(CACHE.read_text())
     except (OSError, ValueError):
         cache = {}
-    updated = {}
+    if not isinstance(cache, dict):
+        cache = {}
+    updated = {url: cache[url] for url in by_url if cache.get(url)}
 
-    async def attach(stream):
-        url = stream.get("image")
-        if not url:
-            return
-        pixels = cache.get(url) or await avatar(session, url)
+    async def download(url):
+        pixels = await avatar(session, url)
         if pixels:
             updated[url] = pixels
-            stream["avatar"] = pixels
 
-    await asyncio.gather(*(attach(stream) for stream in streams.values()))
-    if updated != cache:
-        CACHE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        temporary = CACHE.with_suffix(".tmp")
-        temporary.write_text(json.dumps(updated))
-        temporary.replace(CACHE)
+    try:
+        await asyncio.gather(*(download(url) for url in by_url if url not in updated))
+    finally:
+        for url, pixels in updated.items():
+            for stream in by_url[url]:
+                stream["avatar"] = pixels
+        if updated != cache:
+            CACHE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=CACHE.parent) as directory:
+                temporary = Path(directory) / CACHE.name
+                temporary.write_text(json.dumps(updated))
+                temporary.replace(CACHE)
 
 
 def helium():

@@ -1,9 +1,9 @@
 #include "desktop.h"
 
 static void format_memory(char out[64], guint64 bytes) {
-    if (bytes >= GiB) g_snprintf(out, 64, "%.1f GB", (double)bytes / GiB);
-    else if (bytes >= MiB) g_snprintf(out, 64, "%.0f MB", (double)bytes / MiB);
-    else if (bytes >= KiB) g_snprintf(out, 64, "%.0f KB", (double)bytes / KiB);
+    if (bytes >= BYTES_PER_GB) g_snprintf(out, 64, "%.1f GB", (double)bytes / BYTES_PER_GB);
+    else if (bytes >= BYTES_PER_MB) g_snprintf(out, 64, "%.0f MB", (double)bytes / BYTES_PER_MB);
+    else if (bytes >= BYTES_PER_KB) g_snprintf(out, 64, "%.0f kB", (double)bytes / BYTES_PER_KB);
     else g_snprintf(out, 64, "%" G_GUINT64_FORMAT " B", bytes);
 }
 
@@ -115,8 +115,8 @@ static void processes(Request *request) {
         g_snprintf(title, sizeof title, "CPU · %.1f%% used", 100.0 * (double)(elapsed - idle) / (double)elapsed);
     row(request->rows, title, NULL);
     rank(request->rows, groups, FALSE);
-    g_snprintf(title, sizeof title, "RAM used · %.1f / %.*f GB", (double)sample.used / GiB, sample.ram % GiB != 0,
-               (double)sample.ram / GiB);
+    g_snprintf(title, sizeof title, "RAM used · %.1f / %.1f GB", (double)sample.used / BYTES_PER_GB,
+               (double)sample.ram / BYTES_PER_GB);
     row(request->rows, sample.ram ? title : "RAM", NULL);
     rank(request->rows, groups, TRUE);
     g_array_unref(previous.list);

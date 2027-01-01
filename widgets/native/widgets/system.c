@@ -6,13 +6,13 @@ void disk(GPtrArray *rows, const char *name, guint64 available, guint64 total) {
         return;
     }
     char value[64];
-    g_snprintf(value, sizeof value, "%.1f GB · %.0f%% free", (double)available / GiB,
+    g_snprintf(value, sizeof value, "%.1f GB · %.0f%% free", (double)available / BYTES_PER_GB,
                100.0 * (double)available / (double)total);
     row(rows, name, value);
 }
 
 void home_disk(GPtrArray *rows, guint64 available, guint64 total) {
-    disk(rows, total && available < 25ULL * GiB ? "Low disk space" : "Disk space", available, total);
+    disk(rows, total && available < (25ULL << 30) ? "Low disk space" : "Disk space", available, total);
 }
 
 void thermal_row(GPtrArray *rows, double temperature, const GArray *fans) {

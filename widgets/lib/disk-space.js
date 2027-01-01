@@ -1,8 +1,8 @@
 import { run } from "uebersicht";
 import { panel } from "./desktop-status";
-import { GiB } from "./mac-sensors";
+import { GB } from "./mac-sensors";
 
-const warningThresholdBytes = 25 * GiB;
+const warningThresholdBytes = 25 * 1024 ** 3;
 
 const command = `
   LC_ALL=C /bin/df -Pk "$HOME"
@@ -39,7 +39,7 @@ const parseVolume = (row) => {
 };
 
 const formatSpace = ({ free, total }) =>
-  `${(free / GiB).toFixed(1)} / ${(total / GiB).toFixed(1)} GB free`;
+  `${(free / GB).toFixed(1)} / ${(total / GB).toFixed(1)} GB free`;
 
 export const diskPanel = (output) => {
   if (!output) return panel("Disk space", []);

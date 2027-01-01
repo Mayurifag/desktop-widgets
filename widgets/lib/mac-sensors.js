@@ -1,13 +1,14 @@
 import { run } from "uebersicht";
 import { powerTick } from "./power-refresh";
 
-const MiB = 1024 ** 2;
-export const GiB = 1024 ** 3;
+const kB = 1000;
+const MB = 1000 * kB;
+export const GB = 1000 * MB;
 export const formatMemory = (bytes) => {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < MiB) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < GiB) return `${Math.round(bytes / MiB)} MB`;
-  return `${(bytes / GiB).toFixed(1)} GB`;
+  if (bytes < kB) return `${bytes} B`;
+  if (bytes < MB) return `${Math.round(bytes / kB)} kB`;
+  if (bytes < GB) return `${Math.round(bytes / MB)} MB`;
+  return `${(bytes / GB).toFixed(1)} GB`;
 };
 
 export const readSensors = () => {

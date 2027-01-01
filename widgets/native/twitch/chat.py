@@ -139,6 +139,7 @@ class Emotes:
             ValueError,
             KeyError,
             TypeError,
+            AttributeError,
         ) as e:
             print(f"{provider} emotes: {e}", file=sys.stderr)
             return {}
@@ -520,21 +521,25 @@ class Chat:
                 task.cancel()
 
 
-async def main():
+async def main(directory):
     fd = int(sys.argv[1].removeprefix("--mpv-ipc-fd="))
     reader, writer = await asyncio.open_connection(sock=socket.socket(fileno=fd))
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=10)
         ) as session:
-            with tempfile.TemporaryDirectory(prefix="mpv-chat-") as directory:
-                try:
-                    await Chat(writer, session, Path(directory)).run(reader)
-                except* ConnectionError:
-                    pass
+            try:
+                await Chat(writer, session, directory).run(reader)
+            except* ConnectionError:
+                pass
     finally:
         writer.close()
+        try:
+            await writer.wait_closed()
+        except ConnectionError:
+            pass
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    with tempfile.TemporaryDirectory(prefix="mpv-chat-") as directory:
+        asyncio.run(main(Path(directory)))

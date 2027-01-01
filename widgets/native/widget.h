@@ -14,12 +14,12 @@ typedef struct {
 
 enum { AVATAR_SIZE = 32, AVATAR_BYTES = AVATAR_SIZE * AVATAR_SIZE * 4 };
 
-static const unsigned KiB = 1u << 10, MiB = 1u << 20, GiB = 1u << 30;
+enum { BYTES_PER_KB = 1000, BYTES_PER_MB = 1000 * BYTES_PER_KB, BYTES_PER_GB = 1000 * BYTES_PER_MB };
 
 typedef struct {
     Widget *widget;
     GPtrArray *rows;
-    int generation, action, result;
+    int generation, queued_action, action, result;
 } Request;
 
 struct Widget {
@@ -28,6 +28,7 @@ struct Widget {
     gboolean clock, power, summary;
     void (*init)(void);
     void (*hide)(void);
+    void (*cancel_action)(void);
     void (*load)(GPtrArray *rows);
     void (*on_minute)(GPtrArray *rows, gint64 unix_seconds);
     gboolean (*prepare)(gint64 now);
@@ -37,7 +38,8 @@ struct Widget {
 
     GPtrArray *rows;
     gint64 due;
-    gboolean enabled, pending, refresh;
+    gboolean enabled, refresh;
+    Request *pending;
     int action;
 };
 

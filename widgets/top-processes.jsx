@@ -1,6 +1,6 @@
 import { run } from "uebersicht";
 import { panel } from "./lib/desktop-status";
-import { formatMemory, GiB, readSensors } from "./lib/mac-sensors";
+import { formatMemory, GB, readSensors } from "./lib/mac-sensors";
 import { adaptiveCommand, adaptiveState, powerTick } from "./lib/power-refresh";
 
 export const command = adaptiveCommand(async () => {
@@ -148,7 +148,7 @@ export const render = ({ output, error }) => {
       )}
       {panel(
         Number.isFinite(used) && total > 0
-          ? `RAM · ${(used / GiB).toFixed(1)} / ${total / GiB} GB`
+          ? `RAM · ${(used / GB).toFixed(1)} / ${(total / GB).toFixed(1)} GB`
           : "RAM",
         programRows(memory ?? [], formatMemory),
         {

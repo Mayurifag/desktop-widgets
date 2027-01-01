@@ -153,6 +153,8 @@ static gboolean finish(Request *request) {
     return changed;
 }
 
+static void cancel_action(void) { sending = 0; }
+
 static void send_power(int action);
 
 static void draw(Canvas *c, GPtrArray *rows) {
@@ -175,6 +177,7 @@ Widget lamp_widget = {.id = "lamp",
                       .ac = 30,
                       .battery = 60,
                       .init = init,
+                      .cancel_action = cancel_action,
                       .prepare = prepare,
                       .collect = collect,
                       .finish = finish,
